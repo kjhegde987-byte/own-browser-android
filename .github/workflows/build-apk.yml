@@ -71,6 +71,8 @@ jobs:
         run: |
           gradle -p "$PROJECT_DIR" \
             --no-daemon \
+            --info \
+            --stacktrace \
             assembleDebug
 
       - name: Upload APK Artifact
