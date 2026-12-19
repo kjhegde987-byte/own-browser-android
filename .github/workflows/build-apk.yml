@@ -2,10 +2,10 @@
 name: Build Own Browser APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Setup Java 17
@@ -26,65 +26,59 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Find and Extract Project ZIP
-        shell: bash
-        run: |
-          set -e
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
-            exit 1
-          fi
-
-          echo "Found project: $ZIP_FILE"
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
-
       - name: Locate Android Project
         shell: bash
         run: |
-          set -e
-          SETTINGS=$(find extracted -name settings.gradle.kts -print -quit)
+          if [ -f settings.gradle.kts ] || [ -f settings.gradle ]; then
+            PROJECT_DIR="$GITHUB_WORKSPACE"
+          else
+            ZIP_FILE=$(find . -type f -name '*.zip' \
+              -not -path './.git/*' | head -n 1)
 
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle.kts not found"
-            find extracted -maxdepth 4 -type f
-            exit 1
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Android project ZIP not found"
+              exit 1
+            fi
+
+            mkdir -p project
+            unzip -q "$ZIP_FILE" -d project
+
+            PROJECT_DIR=$(find "$GITHUB_WORKSPACE/project" \
+              -type f \( -name settings.gradle.kts \
+              -o -name settings.gradle \) \
+              -printf '%h\n' | head -n 1)
           fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS")
-
-          if [ ! -d "$PROJECT_DIR/app" ]; then
-            echo "ERROR: Android app folder not found"
+          if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
+            echo "ERROR: Android project directory not found"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project found: $PROJECT_DIR"
+          echo "Project found: $PROJECT_DIR"
 
       - name: Build Debug APK
         run: |
-          gradle -p "$PROJECT_DIR" assembleDebug --no-daemon
+          gradle -p "$PROJECT_DIR" \
+            --no-daemon \
+            assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Own-Browser-APK
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           
